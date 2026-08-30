@@ -74,7 +74,16 @@ One-finger drag is Blender left-button input only. Do not reintroduce a
 single-finger `GHOST_EventTrackpad`: it races selection with viewport
 navigation. Two-finger drag remains orbit, pinch remains zoom, and three-finger
 drag selects Blender's Shift+trackpad-pan mapping. Direct double tap is right
-click and must use the first tap position.
+click and must use the first tap position. Multi-finger recognizers must remain
+restricted to `UITouchTypeDirect`, otherwise a Pencil contact can be counted as
+one of the navigation fingers. Three-finger tap and Apple Pencil Pro squeeze
+send Tab; four-finger tap sends F3.
+
+Grease Pencil may ignore a direct-touch stroke only after the iOS pointer
+source has reached `wmEvent`. Do not disable direct touch at the UIKit layer:
+Blender controls and viewport gestures still need it. The Grease Pencil
+`Automerge` tool setting remains independent; when enabled it merges endpoints
+within its existing 20-pixel radius and can close a nearly open stroke.
 
 Blender's `textedit_begin`/`textedit_end` pair owns the native keyboard bridge.
 Keep the full keyboard for numeric fields so expressions and drivers remain

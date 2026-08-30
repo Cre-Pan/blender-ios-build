@@ -259,6 +259,14 @@ static wmOperatorStatus grease_pencil_brush_stroke_invoke(bContext *C,
                                                           wmOperator *op,
                                                           const wmEvent *event)
 {
+#if defined(WITH_APPLE_CROSSPLATFORM)
+  /* Keep direct touch available for Blender's UI and viewport navigation, but do not start a
+   * Grease Pencil stroke with a finger. Mouse/trackpad input and Apple Pencil remain available. */
+  if ((event->flag & WM_EVENT_IS_TOUCH) != 0) {
+    return OPERATOR_CANCELLED | OPERATOR_PASS_THROUGH;
+  }
+#endif
+
   if (event->tablet.active == EVT_TABLET_ERASER) {
     RNA_enum_set(op->ptr, "brush_toggle", int(BrushSwitchMode::Erase));
   }

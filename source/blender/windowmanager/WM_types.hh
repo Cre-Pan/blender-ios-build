@@ -737,6 +737,8 @@ enum eWM_EventFlag {
    * even when the threshold has not been met.
    */
   WM_EVENT_FORCE_DRAG_THRESHOLD = (1 << 3),
+  /** The pointer event originated from direct screen touch rather than a mouse or stylus. */
+  WM_EVENT_IS_TOUCH = (1 << 4),
 };
 ENUM_OPERATORS(eWM_EventFlag);
 

@@ -11,16 +11,35 @@ WINDOW_SOURCE = REPOSITORY / "intern" / "ghost" / "intern" / "GHOST_WindowIOS.mm
 class GhostPencilStateTests(unittest.TestCase):
     def test_pencil_state_starts_with_the_touch(self) -> None:
         source = WINDOW_SOURCE.read_text()
-        began = source[source.index("- (void)touchesBegan:") : source.index("- (void)touchesMoved:")]
+        touch_overrides = source[source.index("/* Override touch methods to capture") :]
+        began = touch_overrides[
+            touch_overrides.index("- (void)touchesBegan:") : touch_overrides.index(
+                "- (void)touchesMoved:"
+            )
+        ]
 
+        self.assertIn("current_pencil_touch = touch;", began)
         self.assertIn("[self updateTabletDataFromTouch:touch];", began)
+        self.assertLess(
+            began.index("[self updateTabletDataFromTouch:touch];"),
+            began.index("[super touchesBegan:touches withEvent:event];"),
+        )
 
     def test_pencil_motion_only_updates_the_tracked_touch(self) -> None:
         source = WINDOW_SOURCE.read_text()
-        moved = source[source.index("- (void)touchesMoved:") : source.index("- (void)touchesEnded:")]
+        touch_overrides = source[source.index("/* Override touch methods to capture") :]
+        moved = touch_overrides[
+            touch_overrides.index("- (void)touchesMoved:") : touch_overrides.index(
+                "- (void)touchesEnded:"
+            )
+        ]
 
         self.assertIn("touch == current_pencil_touch", moved)
-        self.assertIn("[self updateTabletDataFromTouch:touch];", moved)
+        self.assertIn("coalescedTouchesForTouch:touch", moved)
+        self.assertLess(
+            moved.index("[self updateTabletDataFromTouch:"),
+            moved.index("[super touchesMoved:touches withEvent:event];"),
+        )
 
     def test_pressure_is_bounded_and_unrelated_touches_do_not_clear_pencil_state(self) -> None:
         source = WINDOW_SOURCE.read_text()

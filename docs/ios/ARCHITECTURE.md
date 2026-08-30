@@ -124,7 +124,9 @@ its first movement. Only that tracked touch may update or end the tablet
 session, so an unrelated finger ending cannot erase pressure during a
 simultaneous gesture. Force is normalized only when UIKit provides a positive
 maximum and pressure plus both tilt axes are clamped to GHOST's documented
-ranges.
+ranges. Contact and motion update that state before UIKit advances the gesture
+recognizers, so Blender's button and cursor events never inherit the previous
+contact's pressure. Motion uses UIKit's newest coalesced sample when available.
 
 Touch navigation preserves direct manipulation while exposing the desktop
 viewport operators through GHOST's existing trackpad events. A one-finger tap
@@ -137,7 +139,16 @@ through GHOST so the window manager selects the default Shift+Trackpad Pan
 mapping without changing persistent keyboard state. A direct one-finger double
 tap emits a balanced right click at the first tap's cached position. The normal
 single tap waits for the double-tap recognizer to fail so both actions cannot
-fire. Every recognizer is detached and released with its GHOST window.
+fire. Multi-finger navigation accepts direct finger contacts only, preventing a
+Pencil contact from being counted as part of an orbit, pan, or pinch. A
+three-finger tap sends Tab, a four-finger tap sends F3, and Apple Pencil Pro
+squeeze sends one Tab press after the squeeze completes. Every recognizer is
+detached and released with its GHOST window.
+
+iOS button events also retain their physical pointer source through GHOST and
+the window manager. Grease Pencil rejects only direct-touch stroke starts, so
+finger taps, Blender UI drags, viewport gestures, mouse input, and Apple Pencil
+painting remain available.
 
 ## Metal ownership and memory soak
 
