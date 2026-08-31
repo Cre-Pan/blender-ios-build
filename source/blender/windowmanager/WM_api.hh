@@ -163,6 +163,8 @@ void WM_main(bContext *C) ATTR_NORETURN;
 void WM_main_entry(bContext *C);
 /** Process one Blender frame from the active MTKView draw callback. */
 void WM_main_loop_body(bContext *C);
+/** Persist dirty preferences when iPadOS suspends the app without running Blender's exit path. */
+void WM_iOS_save_user_preferences();
 #endif
 
 /**

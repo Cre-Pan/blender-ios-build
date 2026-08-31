@@ -13,19 +13,10 @@ class GhostUndoRedoGestureTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.source = WINDOW_SOURCE.read_text()
 
-    def test_two_finger_single_and_double_taps_are_distinct(self) -> None:
-        self.assertIn("double_tap2f_gesture_recognizer", self.source)
-        self.assertIn("@selector(handleDoubleTap2F:)", self.source)
-        self.assertIn("double_tap2f_gesture_recognizer.numberOfTapsRequired = 2;", self.source)
-        self.assertIn("double_tap2f_gesture_recognizer.numberOfTouchesRequired = 2;", self.source)
-        self.assertIn(
-            "requireGestureRecognizerToFail:double_tap2f_gesture_recognizer",
-            self.source,
-        )
-        self.assertIn(
-            "[self releaseGestureRecognizer:double_tap2f_gesture_recognizer fromView:input_view];",
-            self.source,
-        )
+    def test_two_and_three_finger_taps_are_distinct(self) -> None:
+        self.assertNotIn("double_tap2f_gesture_recognizer", self.source)
+        self.assertIn("tap2f_gesture_recognizer.numberOfTouchesRequired = 2;", self.source)
+        self.assertIn("tap3f_gesture_recognizer.numberOfTouchesRequired = 3;", self.source)
 
     def test_taps_emit_blenders_undo_and_redo_shortcuts(self) -> None:
         shortcut = self.source[
@@ -34,7 +25,7 @@ class GhostUndoRedoGestureTests(unittest.TestCase):
         ]
         handlers = self.source[
             self.source.rindex("- (void)handleTap2F:") :
-            self.source.rindex("- (void)handleTap3F:")
+            self.source.rindex("- (void)handleTap4F:")
         ]
 
         self.assertIn("GHOST_kKeyLeftControl", shortcut)

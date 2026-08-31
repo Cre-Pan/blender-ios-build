@@ -25,14 +25,14 @@ class GhostGlobalSearchGestureTests(unittest.TestCase):
             registration,
         )
 
-    def test_four_finger_tap_emits_blenders_f3_search_shortcut(self) -> None:
+    def test_four_finger_tap_emits_blenders_tab_pie_shortcut(self) -> None:
         handler = self.source[
             self.source.rindex("- (void)handleTap4F:") :
             self.source.rindex("- (void)handlePan:")
         ]
 
-        self.assertIn("GHOST_kKeyF3 down:true", handler)
-        self.assertIn("GHOST_kKeyF3 down:false", handler)
+        self.assertIn("GHOST_kKeyTab down:true", handler)
+        self.assertIn("GHOST_kKeyTab down:false", handler)
         self.assertNotIn("GHOST_kEventFourFingerTap", handler)
 
 

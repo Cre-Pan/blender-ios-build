@@ -1985,6 +1985,64 @@ class NavigationPanel:
     bl_context = "navigation"
 
 
+class IpadPanel:
+    bl_space_type = 'PREFERENCES'
+    bl_region_type = 'WINDOW'
+    bl_context = "ipad"
+
+
+class USERPREF_PT_ipad_gestures(IpadPanel, Panel):
+    bl_label = "Touch & Apple Pencil"
+
+    def draw(self, _context):
+        layout = self.layout
+        grid = layout.grid_flow(row_major=True, columns=2, even_columns=True, align=True)
+        for gesture, action in (
+                ("Two-Finger Tap", "Undo"),
+                ("Three-Finger Tap", "Redo"),
+                ("Four-Finger Tap", "Tab Pie Menu"),
+                ("Two-Finger Drag", "Pan"),
+                ("Pinch", "Zoom"),
+                ("Three-Finger Drag", "Rotate"),
+                ("Pencil Double-Tap", "Tab Pie Menu"),
+                ("Pencil Squeeze & Drag", "Tab Pie Menu Selection"),
+        ):
+            grid.label(text=gesture)
+            grid.label(text=action)
+
+
+class USERPREF_PT_ipad_persistence(IpadPanel, Panel):
+    bl_label = "Persistence & Access"
+
+    def draw(self, context):
+        layout = self.layout
+        prefs = context.preferences
+
+        layout.prop(prefs, "use_preferences_save", text="Auto-Save Preferences in Background")
+        layout.prop(prefs.system, "use_online_access", text="Allow Online Access")
+
+        row = layout.row(align=True)
+        row.operator_context = 'EXEC_AREA'
+        row.operator("wm.save_userpref", text="Save Preferences Now", icon='FILE_TICK')
+        row.operator_context = 'INVOKE_AREA'
+        row.operator("wm.save_homefile", text="Save Current Layout as Startup", icon='HOME')
+
+        box = layout.box()
+        box.label(text="Startup layout also stores the current scene.", icon='INFO')
+
+
+class USERPREF_PT_ipad_navigation(IpadPanel, Panel):
+    bl_label = "Navigation Tuning"
+
+    def draw(self, context):
+        layout = self.layout
+        inputs = context.preferences.inputs
+        layout.prop(inputs, "use_multitouch_gestures", text="Enable Multi-Touch Gestures")
+        layout.prop(inputs, "view_rotate_sensitivity_turntable", text="Rotation Sensitivity")
+        layout.prop(inputs, "view_zoom_method", text="Zoom Method")
+        layout.prop(inputs, "view_zoom_axis", text="Zoom Axis")
+
+
 class USERPREF_PT_navigation_orbit(NavigationPanel, CenterAlignMixIn, Panel):
     bl_label = "Orbit & Pan"
 
@@ -3126,6 +3184,10 @@ classes = (
     USERPREF_PT_navigation_fly_walk,
     USERPREF_PT_navigation_fly_walk_navigation,
     USERPREF_PT_navigation_fly_walk_gravity,
+
+    USERPREF_PT_ipad_gestures,
+    USERPREF_PT_ipad_navigation,
+    USERPREF_PT_ipad_persistence,
 
     USERPREF_PT_keymap,
 

@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 
@@ -207,7 +208,9 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 {
   CGPoint cached_translation;
   CGPoint initial_touch_point;
+  CGPoint last_touch_point;
   BOOL has_initial_touch_point;
+  BOOL has_last_touch_point;
   UIEventButtonMask initial_button_mask;
   UITouchType initial_touch_type;
 }
@@ -225,8 +228,23 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 
 - (CGPoint)getScaledTouchPoint:(GHOST_WindowIOS *)window
 {
-  CGPoint touch_point = [self locationInView:window->getView()];
+  CGPoint touch_point = has_last_touch_point ? last_touch_point :
+                                                   [self locationInView:window->getView()];
   return window->scalePointToWindow(touch_point);
+}
+
+- (void)cacheLastTouchPoint:(UITouch *)touch withEvent:(UIEvent *)event
+{
+  if (touch == nil || self.minimumNumberOfTouches != 1 || self.maximumNumberOfTouches != 1) {
+    return;
+  }
+
+  /* Use the newest coalesced Pencil sample. UIKit may reset a pan recognizer's location after
+   * the final touch has left the view, so GHOST must retain the last physical coordinate. */
+  NSArray<UITouch *> *coalesced_touches = [event coalescedTouchesForTouch:touch];
+  UITouch *latest_touch = coalesced_touches.lastObject ?: touch;
+  last_touch_point = [latest_touch locationInView:self.view];
+  has_last_touch_point = YES;
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
@@ -237,8 +255,29 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
   if (self.minimumNumberOfTouches == 1 && self.maximumNumberOfTouches == 1) {
     initial_touch_point = [touch locationInView:self.view];
     has_initial_touch_point = YES;
+    has_last_touch_point = NO;
+    [self cacheLastTouchPoint:touch withEvent:event];
   }
   [super touchesBegan:touches withEvent:event];
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+  [self cacheLastTouchPoint:[touches anyObject] withEvent:event];
+  [super touchesMoved:touches withEvent:event];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+  /* Cache before calling super: the recognizer can transition to Ended and discard the touch. */
+  [self cacheLastTouchPoint:[touches anyObject] withEvent:event];
+  [super touchesEnded:touches withEvent:event];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+  [self cacheLastTouchPoint:[touches anyObject] withEvent:event];
+  [super touchesCancelled:touches withEvent:event];
 }
 
 - (CGPoint)getScaledInitialTouchPoint:(GHOST_WindowIOS *)window
@@ -366,7 +405,9 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 @end
 
 /* GHOSTUIWindow interface. */
-@interface GHOSTUIWindow : UIWindow <UIGestureRecognizerDelegate, UIPencilInteractionDelegate>
+@interface GHOSTUIWindow : UIWindow <UIGestureRecognizerDelegate,
+                                         UIPencilInteractionDelegate,
+                                         UIPointerInteractionDelegate>
 {
   GHOST_SystemIOS *system;
   GHOST_WindowIOS *window;
@@ -377,7 +418,6 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
   GHOSTUITapGestureRecognizer *mouse_secondary_tap_recognizer;
   GHOSTUITapGestureRecognizer *mouse_middle_tap_recognizer;
   GHOSTUITapGestureRecognizer *tap2f_gesture_recognizer;
-  GHOSTUITapGestureRecognizer *double_tap2f_gesture_recognizer;
   GHOSTUITapGestureRecognizer *tap3f_gesture_recognizer;
   GHOSTUITapGestureRecognizer *tap4f_gesture_recognizer;
   GHOSTUIPanGestureRecognizer *pan_gesture_recognizer;
@@ -387,6 +427,9 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
   GHOSTUIPinchGestureRecognizer *zoom_gesture_recognizer;
   GHOSTUIHoverGestureRecognizer *hover_gesture_recognizer;
   UIPencilInteraction *pencil_interaction;
+  UIPointerInteraction *pointer_interaction;
+  GHOST_TStandardCursor pointer_cursor_shape;
+  bool pointer_cursor_visible;
   UIScreenEdgePanGestureRecognizer *edge_swipe_left;
   UIScreenEdgePanGestureRecognizer *edge_swipe_right;
   // GHOSTUILongPressGestureRecognizer *long_press_gesture_recognizer;
@@ -394,6 +437,14 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
   /* Data from the Apple pencil */
   UITouch *current_pencil_touch;
   GHOST_TabletData tablet_data;
+  bool pencil_squeeze_tab_down;
+
+  enum TwoFingerNavigationMode {
+    TwoFingerNavigationIdle,
+    TwoFingerNavigationUndecided,
+    TwoFingerNavigationPan,
+    TwoFingerNavigationPinch,
+  } two_finger_navigation_mode;
 
   /* Keyboard handling. */
   UITextField *text_field;
@@ -421,6 +472,8 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 /* Window controls. */
 - (void)registerWindowControls;
 - (void)handleCloseWindow;
+- (void)setPointerCursorShape:(GHOST_TStandardCursor)shape;
+- (void)setPointerCursorVisible:(bool)visible;
 
 /* Blender event generation. */
 - (void)generateUserInputEvents:(const UserInputEvent &)event_info;
@@ -433,7 +486,6 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 - (void)handleTap:(GHOSTUITapGestureRecognizer *)sender;
 - (void)handleDoubleTap:(GHOSTUITapGestureRecognizer *)sender;
 - (void)handleTripleTap:(GHOSTUITapGestureRecognizer *)sender;
-- (void)handleDoubleTap2F:(GHOSTUITapGestureRecognizer *)sender;
 - (void)handleMouseButtonTap:(GHOSTUITapGestureRecognizer *)sender;
 - (void)handlePan:(GHOSTUIPanGestureRecognizer *)sender;
 - (void)handlePan2f:(GHOSTUIPanGestureRecognizer *)sender;
@@ -452,6 +504,7 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 - (void)applyKeyboardSelection:(const GHOST_KeyboardProperties &)keyboard_properties;
 - (void)generateKeyboardReturnEvent;
 - (void)generateKeyboardCompletionEvent:(GHOST_TKey)key;
+- (void)syncNativeTextToBlender:(NSString *)text;
 - (void)generateGestureFeedback;
 - (void)invalidateInput;
 - (void)generateKeyEvent:(GHOST_TKey)key down:(bool)is_down utf8:(const char *)utf8;
@@ -632,9 +685,14 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   text_field_string.clear();
   current_pencil_touch = nil;
   tablet_data = GHOST_TABLET_DATA_NONE;
+  pencil_squeeze_tab_down = false;
+  two_finger_navigation_mode = TwoFingerNavigationIdle;
   toolbar_enabled = true;
   toolbar = nil;
   close_window_button = nil;
+  pointer_interaction = nil;
+  pointer_cursor_shape = GHOST_kStandardCursorDefault;
+  pointer_cursor_visible = true;
 }
 
 - (void)releaseGestureRecognizer:(UIGestureRecognizer *)recognizer fromView:(UIView *)view
@@ -653,6 +711,11 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   /* Resigning the text field synchronously calls its edit-end target. */
   onscreen_keyboard_active = false;
 
+  if (pencil_squeeze_tab_down && system != nullptr && window != nullptr) {
+    [self generateKeyEvent:GHOST_kKeyTab down:false utf8:nullptr];
+    pencil_squeeze_tab_down = false;
+  }
+
   if (close_window_button != nil) {
     [close_window_button removeTarget:self
                                action:@selector(handleCloseWindow)
@@ -668,7 +731,6 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   [self releaseGestureRecognizer:mouse_secondary_tap_recognizer fromView:input_view];
   [self releaseGestureRecognizer:mouse_middle_tap_recognizer fromView:input_view];
   [self releaseGestureRecognizer:tap2f_gesture_recognizer fromView:input_view];
-  [self releaseGestureRecognizer:double_tap2f_gesture_recognizer fromView:input_view];
   [self releaseGestureRecognizer:tap3f_gesture_recognizer fromView:input_view];
   [self releaseGestureRecognizer:tap4f_gesture_recognizer fromView:input_view];
   [self releaseGestureRecognizer:pan_gesture_recognizer fromView:input_view];
@@ -685,7 +747,6 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   mouse_secondary_tap_recognizer = nil;
   mouse_middle_tap_recognizer = nil;
   tap2f_gesture_recognizer = nil;
-  double_tap2f_gesture_recognizer = nil;
   tap3f_gesture_recognizer = nil;
   tap4f_gesture_recognizer = nil;
   pan_gesture_recognizer = nil;
@@ -702,6 +763,12 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
     [input_view removeInteraction:pencil_interaction];
     [pencil_interaction release];
     pencil_interaction = nil;
+  }
+  if (pointer_interaction != nil) {
+    [pointer_interaction setDelegate:nil];
+    [input_view removeInteraction:pointer_interaction];
+    [pointer_interaction release];
+    pointer_interaction = nil;
   }
 
   if (text_field != nil) {
@@ -788,6 +855,56 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   }
   [self generateGestureFeedback];
   system->handleWindowEvent(GHOST_kEventWindowClose, window);
+}
+
+- (void)setPointerCursorShape:(GHOST_TStandardCursor)shape
+{
+  if (pointer_cursor_shape != shape) {
+    pointer_cursor_shape = shape;
+    [pointer_interaction invalidate];
+  }
+}
+
+- (void)setPointerCursorVisible:(bool)visible
+{
+  if (pointer_cursor_visible != visible) {
+    pointer_cursor_visible = visible;
+    [pointer_interaction invalidate];
+  }
+}
+
+- (UIPointerStyle *)pointerInteraction:(UIPointerInteraction *)interaction
+                        styleForRegion:(UIPointerRegion *)region
+{
+  (void)interaction;
+  (void)region;
+  if (!pointer_cursor_visible) {
+    return [UIPointerStyle hiddenPointerStyle];
+  }
+
+  UIPointerShape *shape = nil;
+  switch (pointer_cursor_shape) {
+    case GHOST_kStandardCursorText:
+      shape = [UIPointerShape beamWithPreferredLength:24.0f axis:UIAxisVertical];
+      break;
+    case GHOST_kStandardCursorHorizontalSplit:
+    case GHOST_kStandardCursorEWScroll:
+    case GHOST_kStandardCursorLeftRight:
+    case GHOST_kStandardCursorLeftSide:
+    case GHOST_kStandardCursorRightSide:
+      shape = [UIPointerShape beamWithPreferredLength:30.0f axis:UIAxisHorizontal];
+      break;
+    case GHOST_kStandardCursorVerticalSplit:
+    case GHOST_kStandardCursorNSScroll:
+    case GHOST_kStandardCursorUpDown:
+    case GHOST_kStandardCursorTopSide:
+    case GHOST_kStandardCursorBottomSide:
+      shape = [UIPointerShape beamWithPreferredLength:30.0f axis:UIAxisVertical];
+      break;
+    default:
+      return [UIPointerStyle systemPointerStyle];
+  }
+  return [UIPointerStyle styleWithShape:shape constrainedAxes:UIAxisNeither];
 }
 
 - (void)dealloc
@@ -979,21 +1096,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   tap2f_gesture_recognizer.numberOfTapsRequired = 1;
   tap2f_gesture_recognizer.numberOfTouchesRequired = 2;
   tap2f_gesture_recognizer.allowedTouchTypes = @[@(UITouchTypeDirect)];
-
-  double_tap2f_gesture_recognizer = [[GHOSTUITapGestureRecognizer alloc]
-      initWithTarget:self
-              action:@selector(handleDoubleTap2F:)];
-  double_tap2f_gesture_recognizer.delegate = self;
-  double_tap2f_gesture_recognizer.cancelsTouchesInView = false;
-  double_tap2f_gesture_recognizer.delaysTouchesBegan = YES;
-  double_tap2f_gesture_recognizer.numberOfTapsRequired = 2;
-  double_tap2f_gesture_recognizer.numberOfTouchesRequired = 2;
-  double_tap2f_gesture_recognizer.allowedTouchTypes = @[@(UITouchTypeDirect)];
-
-  [tap2f_gesture_recognizer
-      requireGestureRecognizerToFail:double_tap2f_gesture_recognizer];
   [window->getView() addGestureRecognizer:tap2f_gesture_recognizer];
-  [window->getView() addGestureRecognizer:double_tap2f_gesture_recognizer];
 
   /* Three-finger tap gesture recognizer. */
   tap3f_gesture_recognizer = [[GHOSTUITapGestureRecognizer alloc]
@@ -1044,8 +1147,8 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   pan2f_gesture_recognizer.allowedTouchTypes = @[@(UITouchTypeDirect)];
   [window->getView() addGestureRecognizer:pan2f_gesture_recognizer];
 
-  /* Three-finger drag pans the 3D view. Keeping this separate from two-finger orbit avoids
-   * changing Blender's established touch interaction and makes the gesture unambiguous. */
+  /* Three-finger drag rotates the 3D view. Keeping it separate from two-finger pan makes the
+   * iPad navigation map unambiguous. */
   pan3f_gesture_recognizer = [[GHOSTUIPanGestureRecognizer alloc]
       initWithTarget:self
               action:@selector(handlePan3f:)];
@@ -1079,9 +1182,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
    * pan or pinch. This also prevents Undo/Tab from being emitted at the end of an imprecise
    * navigation gesture. */
   [tap2f_gesture_recognizer requireGestureRecognizerToFail:pan2f_gesture_recognizer];
-  [double_tap2f_gesture_recognizer requireGestureRecognizerToFail:pan2f_gesture_recognizer];
   [tap2f_gesture_recognizer requireGestureRecognizerToFail:zoom_gesture_recognizer];
-  [double_tap2f_gesture_recognizer requireGestureRecognizerToFail:zoom_gesture_recognizer];
   [tap3f_gesture_recognizer requireGestureRecognizerToFail:pan3f_gesture_recognizer];
 
   /* Edge swipe. */
@@ -1111,6 +1212,10 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   pencil_interaction = [[UIPencilInteraction alloc] init];
   pencil_interaction.delegate = self;
   [window->getView() addInteraction:pencil_interaction];
+
+  /* Let Blender's cursor-shape requests drive the native iPadOS mouse/trackpad pointer. */
+  pointer_interaction = [[UIPointerInteraction alloc] initWithDelegate:self];
+  [window->getView() addInteraction:pointer_interaction];
 }
 
 /* Turn the user inputs into Blender events.
@@ -1397,7 +1502,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   [self generateUndoRedoShortcut:false];
 }
 
-- (void)handleDoubleTap2F:(GHOSTUITapGestureRecognizer *)sender
+- (void)handleTap3F:(GHOSTUITapGestureRecognizer *)sender
 {
   if (sender.state != UIGestureRecognizerStateEnded) {
     return;
@@ -1407,18 +1512,6 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   [self generateUndoRedoShortcut:true];
 }
 
-- (void)handleTap3F:(GHOSTUITapGestureRecognizer *)sender
-{
-  if (sender.state != UIGestureRecognizerStateEnded) {
-    return;
-  }
-
-  /* A keyboard-free fallback for the Tab pie menu used by the Pencil squeeze action. */
-  [self generateGestureFeedback];
-  [self generateKeyEvent:GHOST_kKeyTab down:true utf8:"\t"];
-  [self generateKeyEvent:GHOST_kKeyTab down:false utf8:nullptr];
-}
-
 - (void)handleTap4F:(GHOSTUITapGestureRecognizer *)sender
 {
   if (sender.state != UIGestureRecognizerStateEnded) {
@@ -1426,8 +1519,8 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   }
 
   [self generateGestureFeedback];
-  [self generateKeyEvent:GHOST_kKeyF3 down:true utf8:nullptr];
-  [self generateKeyEvent:GHOST_kKeyF3 down:false utf8:nullptr];
+  [self generateKeyEvent:GHOST_kKeyTab down:true utf8:"\t"];
+  [self generateKeyEvent:GHOST_kKeyTab down:false utf8:nullptr];
 }
 
 - (void)handlePan:(GHOSTUIPanGestureRecognizer *)sender
@@ -1459,6 +1552,10 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
       sender.state == UIGestureRecognizerStateCancelled ||
       sender.state == UIGestureRecognizerStateFailed)
   {
+    /* UIKit may report the recognizer's initial position after the last touch leaves the view.
+     * Send the cached physical release position before button-up so drawing, sliders, region
+     * borders and the timeline finish at the point where the finger or Pencil was lifted. */
+    event_info.add_event(UserInputEvent::EventTypes::CURSOR_MOVE);
     UIEventButtonMask button_mask = [sender getInitialButtonMask];
     event_info.add_event(button_mask == 0 ? UserInputEvent::EventTypes::LEFT_BUTTON_UP :
                                             pointerButtonEvent(button_mask, false));
@@ -1468,20 +1565,39 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
 
 - (void)handlePan2f:(GHOSTUIPanGestureRecognizer *)sender
 {
-  /* Translation can be non-zero on begin event */
   if (sender.state == UIGestureRecognizerStateBegan ||
       sender.state == UIGestureRecognizerStateChanged)
   {
     CGPoint translation = [sender getScaledTranslation:window];
+    if (sender.state == UIGestureRecognizerStateBegan &&
+        two_finger_navigation_mode == TwoFingerNavigationIdle)
+    {
+      two_finger_navigation_mode = TwoFingerNavigationUndecided;
+      [sender setCachedTranslation:translation];
+    }
 
-    /* Calculate translation relative to previous cached value. */
-    CGPoint relative_translation = [sender getRelativeTranslation:translation];
+    if (two_finger_navigation_mode == TwoFingerNavigationUndecided) {
+      const CGFloat pinch_delta = fabs(zoom_gesture_recognizer.scale - 1.0f);
+      const CGFloat pan_distance = hypot(translation.x, translation.y);
+      if (zoom_gesture_recognizer.state == UIGestureRecognizerStateBegan ||
+          zoom_gesture_recognizer.state == UIGestureRecognizerStateChanged ||
+          pinch_delta >= 0.02f)
+      {
+        two_finger_navigation_mode = TwoFingerNavigationPinch;
+      }
+      else if (pan_distance >= 12.0f) {
+        two_finger_navigation_mode = TwoFingerNavigationPan;
+        /* Start deltas at the classification point to avoid a navigation jump. */
+        [sender setCachedTranslation:translation];
+      }
+    }
 
-    /* Cache new translation. */
-    [sender setCachedTranslation:translation];
-
-    /* Generate pan event if translation is non zero. */
-    if (!CGPointEqualToPoint(relative_translation, CGPointMake(0.0f, 0.0f))) {
+    if (two_finger_navigation_mode == TwoFingerNavigationPan) {
+      CGPoint relative_translation = [sender getRelativeTranslation:translation];
+      [sender setCachedTranslation:translation];
+      if (CGPointEqualToPoint(relative_translation, CGPointZero)) {
+        return;
+      }
       CGPoint touch_point = [sender getScaledTouchPoint:window];
       UserInputEvent event_info(&touch_point, &relative_translation, nullptr);
       event_info.add_event(UserInputEvent::EventTypes::PAN_GESTURE_TWO_FINGERS);
@@ -1492,8 +1608,12 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
            sender.state == UIGestureRecognizerStateCancelled ||
            sender.state == UIGestureRecognizerStateFailed)
   {
-    /* Set translation back to zero. */
-    [sender setCachedTranslation:CGPointMake(0.0f, 0.0f)];
+    [sender setCachedTranslation:CGPointZero];
+    if (zoom_gesture_recognizer.state != UIGestureRecognizerStateBegan &&
+        zoom_gesture_recognizer.state != UIGestureRecognizerStateChanged)
+    {
+      two_finger_navigation_mode = TwoFingerNavigationIdle;
+    }
   }
 }
 
@@ -1599,6 +1719,18 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
 
 - (void)handleZoom:(GHOSTUIPinchGestureRecognizer *)sender
 {
+  if (sender.state == UIGestureRecognizerStateEnded ||
+      sender.state == UIGestureRecognizerStateCancelled ||
+      sender.state == UIGestureRecognizerStateFailed)
+  {
+    if (pan2f_gesture_recognizer.state != UIGestureRecognizerStateBegan &&
+        pan2f_gesture_recognizer.state != UIGestureRecognizerStateChanged)
+    {
+      two_finger_navigation_mode = TwoFingerNavigationIdle;
+    }
+    return;
+  }
+
   /* Ignore any calls where don't have two touches to work with. */
   if ([sender numberOfTouches] < 2) {
     return;
@@ -1606,6 +1738,9 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
 
   /* Pinch/Zoom gestures */
   if (sender.state == UIGestureRecognizerStateBegan) {
+    /* A recognizer in Began has already passed UIKit's pinch threshold. From this point the
+     * paired pan recognizer must never emit rotation/pan events for the same contacts. */
+    two_finger_navigation_mode = TwoFingerNavigationPinch;
     /* Set an initial distance value. */
     CGFloat point_distance = [sender getScaledDistance:window];
     [sender setCachedDistance:point_distance];
@@ -1619,8 +1754,19 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
     /* Updated cached distance. */
     [sender setCachedDistance:point_distance];
 
+    if (two_finger_navigation_mode == TwoFingerNavigationUndecided) {
+      const CGFloat pinch_delta = fabs(sender.scale - 1.0f);
+      const CGPoint pan_translation = [pan2f_gesture_recognizer getScaledTranslation:window];
+      if (pinch_delta >= 0.02f) {
+        two_finger_navigation_mode = TwoFingerNavigationPinch;
+      }
+      else if (hypot(pan_translation.x, pan_translation.y) >= 12.0f) {
+        two_finger_navigation_mode = TwoFingerNavigationPan;
+      }
+    }
+
     /* Send pinch/zoom event. */
-    if (fabs(relative_dist) > 0.0) {
+    if (two_finger_navigation_mode == TwoFingerNavigationPinch && fabs(relative_dist) > 0.0) {
       /* Calculate midpoint between the two touch points. */
       CGPoint midPoint = [sender getPinchMidpoint:window];
 
@@ -1629,33 +1775,34 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
       [self generateUserInputEvents:event_info];
     }
   }
-  /* Nothing to do here. */
-  else if (sender.state == UIGestureRecognizerStateEnded ||
-           sender.state == UIGestureRecognizerStateCancelled ||
-           sender.state == UIGestureRecognizerStateFailed)
-  {
-  }
 }
 
 - (void)pencilInteractionDidTap:(UIPencilInteraction *)interaction
 {
-  UserInputEvent event_info(nullptr, nullptr, nullptr);
-  event_info.pointer_source = GHOST_kPointerSourceStylus;
-  event_info.add_event(UserInputEvent::EventTypes::RIGHT_BUTTON_CLICK);
-  [self generateUserInputEvents:event_info];
+  (void)interaction;
+  [self generateGestureFeedback];
+  [self generateKeyEvent:GHOST_kKeyTab down:true utf8:"\t"];
+  [self generateKeyEvent:GHOST_kKeyTab down:false utf8:nullptr];
 }
 
 - (void)pencilInteraction:(UIPencilInteraction *)interaction
         didReceiveSqueeze:(UIPencilInteractionSqueeze *)squeeze
 {
   (void)interaction;
-  /* Squeeze is continuous. Trigger once, on completion, rather than repeating through changed
-   * phases. Blender's active key-map decides whether Tab toggles a mode or opens a pie menu. */
-  if (squeeze.phase != UIPencilInteractionPhaseEnded) {
-    return;
+  /* Keep Tab held for the full squeeze. This lets Blender's click-drag pie-menu handling track
+   * the Pencil until release instead of receiving a completed tap after the gesture is over. */
+  if (squeeze.phase == UIPencilInteractionPhaseBegan && !pencil_squeeze_tab_down) {
+    [self generateGestureFeedback];
+    [self generateKeyEvent:GHOST_kKeyTab down:true utf8:"\t"];
+    pencil_squeeze_tab_down = true;
   }
-  [self generateKeyEvent:GHOST_kKeyTab down:true utf8:"\t"];
-  [self generateKeyEvent:GHOST_kKeyTab down:false utf8:nullptr];
+  else if ((squeeze.phase == UIPencilInteractionPhaseEnded ||
+            squeeze.phase == UIPencilInteractionPhaseCancelled) &&
+           pencil_squeeze_tab_down)
+  {
+    [self generateKeyEvent:GHOST_kKeyTab down:false utf8:nullptr];
+    pencil_squeeze_tab_down = false;
+  }
 }
 
 - (void)beginFrame
@@ -1772,6 +1919,42 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   }
 }
 
+- (void)syncNativeTextToBlender:(NSString *)text
+{
+  if (!onscreen_keyboard_active) {
+    return;
+  }
+
+  /* UIKit owns composing, selection, paste and deletion. Replace Blender's active edit buffer
+   * with UIKit's complete value on every edit so the viewport updates while the keyboard is
+   * still open. Sending UTF-8 one code-point at a time fits GHOST_EventKey's six-byte buffer. */
+  [self generateKeyEvent:GHOST_kKeyLeftControl down:true utf8:nullptr];
+  [self generateKeyEvent:GHOST_kKeyA down:true utf8:"a"];
+  [self generateKeyEvent:GHOST_kKeyA down:false utf8:nullptr];
+  [self generateKeyEvent:GHOST_kKeyLeftControl down:false utf8:nullptr];
+
+  const char *cursor = [text UTF8String];
+  while (cursor != nullptr && *cursor != '\0') {
+    const unsigned char lead = static_cast<unsigned char>(*cursor);
+    size_t codepoint_size = 1;
+    if ((lead & 0xE0) == 0xC0) {
+      codepoint_size = 2;
+    }
+    else if ((lead & 0xF0) == 0xE0) {
+      codepoint_size = 3;
+    }
+    else if ((lead & 0xF8) == 0xF0) {
+      codepoint_size = 4;
+    }
+
+    char utf8[6] = {};
+    memcpy(utf8, cursor, codepoint_size);
+    [self generateKeyEvent:GHOST_kKeyUnknown down:true utf8:utf8];
+    [self generateKeyEvent:GHOST_kKeyUnknown down:false utf8:nullptr];
+    cursor += codepoint_size;
+  }
+}
+
 - (void)handleKeyboardEditChange:(UITextField *)sender
 {
   @synchronized(self) {
@@ -1781,6 +1964,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
     text_field_string = utf8 != nullptr ? utf8 : "";
     toolbar_value_label.text = sender.text;
     toolbar_value_label.accessibilityValue = sender.text;
+    [self syncNativeTextToBlender:sender.text];
   }
 }
 
@@ -2522,15 +2706,21 @@ GHOST_TSuccess GHOST_WindowIOS::endProgressBar()
 
 #pragma mark Cursor handling
 
-void GHOST_WindowIOS::loadCursor(bool /*visible*/, GHOST_TStandardCursor /*shape*/) const {}
+void GHOST_WindowIOS::loadCursor(bool visible, GHOST_TStandardCursor shape) const
+{
+  GHOSTUIWindow *window = (GHOSTUIWindow *)rootWindow;
+  [window setPointerCursorShape:shape];
+  [window setPointerCursorVisible:visible];
+}
 
 bool GHOST_WindowIOS::isDialog() const
 {
   return is_dialog_;
 }
 
-GHOST_TSuccess GHOST_WindowIOS::setWindowCursorVisibility(bool /*visible*/)
+GHOST_TSuccess GHOST_WindowIOS::setWindowCursorVisibility(bool visible)
 {
+  [(GHOSTUIWindow *)rootWindow setPointerCursorVisible:visible];
   return GHOST_kSuccess;
 }
 
@@ -2539,8 +2729,9 @@ GHOST_TSuccess GHOST_WindowIOS::setWindowCursorGrab(GHOST_TGrabCursorMode /*mode
   return GHOST_kSuccess;
 }
 
-GHOST_TSuccess GHOST_WindowIOS::setWindowCursorShape(GHOST_TStandardCursor /*shape*/)
+GHOST_TSuccess GHOST_WindowIOS::setWindowCursorShape(GHOST_TStandardCursor shape)
 {
+  [(GHOSTUIWindow *)rootWindow setPointerCursorShape:shape];
   return GHOST_kSuccess;
 }
 
