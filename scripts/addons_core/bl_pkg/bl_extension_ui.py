@@ -15,6 +15,8 @@ __all__ = (
     "ExtensionUI_Visibility",
 )
 
+import sys
+
 import bpy
 
 from bpy.types import (
@@ -45,6 +47,15 @@ USE_SHOW_ADDON_TYPE_AS_ICON = True
 # This choice moves away from the `blender_manifest.toml` being the source of truth for an extensions meta-data
 # so we might want to reconsider this at some point.
 USE_ADDON_IGNORE_EXTENSION_MANIFEST_HACK = True
+
+
+def _ios_python_only_notice(layout):
+    if sys.platform != "ios":
+        return
+
+    box = layout.box()
+    box.label(text="iPad supports Python-only add-ons and extensions", icon='INFO')
+    box.label(text="Copy ZIP packages to Blender's Documents folder in Files, then install from disk")
 
 
 # -----------------------------------------------------------------------------
@@ -808,6 +819,8 @@ def addons_panel_draw(panel, context):
 
     rowsub.menu("USERPREF_MT_addons_settings", text="", icon='DOWNARROW_HLT')
     del split, row_a, row_b, rowsub
+
+    _ios_python_only_notice(layout)
 
     # Create a set of tags marked False to simplify exclusion & avoid it altogether when all tags are enabled.
     addon_tags_exclude = tags_exclude_get(wm, "addon_tags")
@@ -2066,6 +2079,8 @@ def extensions_panel_draw(panel, context):
     row_b.separator()
     row_b.menu("USERPREF_MT_extensions_settings", text="", icon='DOWNARROW_HLT')
     del row, row_a, row_b
+
+    _ios_python_only_notice(layout)
 
     if show_development_reports:
         show_status = bool(repo_status_text.log)

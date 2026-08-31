@@ -715,8 +715,16 @@ class PREFERENCES_OT_addon_install(Operator):
         import zipfile
         import shutil
         import os
+        import sys
 
         pyfile = self.filepath
+
+        if sys.platform == "ios" and zipfile.is_zipfile(pyfile):
+            from _bpy_internal.platform.ios import archive_native_code_message
+
+            if (message := archive_native_code_message(pyfile)) is not None:
+                self.report({'ERROR'}, message)
+                return {'CANCELLED'}
 
         if self.target == 'DEFAULT':
             # Don't use `bpy.utils.script_paths(path="addons")` because we may not be able to write to it.

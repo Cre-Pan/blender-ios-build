@@ -34,6 +34,10 @@ class GhostWindowCloseTests(unittest.TestCase):
         self.assertIn("window->hasParentWindow()", registration)
         self.assertIn("close_window_button", registration)
         self.assertIn('accessibilityIdentifier = @"blender_child_window_close";', registration)
+        self.assertIn("UIColor.labelColor", registration)
+        self.assertIn("UIColor.secondarySystemBackgroundColor", registration)
+        self.assertIn("UIImageSymbolWeightSemibold", registration)
+        self.assertIn("pointerInteractionEnabled = YES", registration)
 
     def test_native_close_control_uses_blenders_window_close_event(self) -> None:
         source = WINDOW_SOURCE.read_text()
@@ -44,6 +48,7 @@ class GhostWindowCloseTests(unittest.TestCase):
         ]
 
         self.assertIn("window->hasParentWindow()", handler)
+        self.assertIn("[self generateGestureFeedback];", handler)
         self.assertIn("handleWindowEvent(GHOST_kEventWindowClose, window)", handler)
 
     def test_close_control_is_detached_before_window_teardown(self) -> None:
