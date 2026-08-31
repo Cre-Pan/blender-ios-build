@@ -2,6 +2,12 @@
 name: iOS PR preview
 
 on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number whose head should be built
+        required: true
+        type: number
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
 
@@ -10,15 +16,16 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: ios-pr-preview-${{ github.event.pull_request.number }}
+  group: ios-pr-preview-${{ github.event.pull_request.number || inputs.pr_number }}
   cancel-in-progress: false
 
 jobs:
   build-package-publish:
     if: >-
-      github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      (startsWith(github.head_ref, 'story/') || startsWith(github.head_ref, 'feat/'))
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.draft == false &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       (startsWith(github.head_ref, 'story/') || startsWith(github.head_ref, 'feat/')))
     runs-on: macos-15
     timeout-minutes: 360
     env:
@@ -40,6 +47,7 @@ jobs:
       - name: Check out PR source
         uses: actions/checkout@v6
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/pull/{0}/head', inputs.pr_number) || github.event.pull_request.head.sha }}
           fetch-depth: 1
           lfs: false
 
@@ -332,16 +340,16 @@ jobs:
       - name: Publish prerelease and comment on the PR
         shell: bash
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
           IPA_SHA256: ${{ steps.package.outputs.sha256 }}
         run: |
           set -euo pipefail
-          current_sha="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)"
-          if [[ "$current_sha" != "$PR_SHA" ]]; then
-            echo "PR advanced to $current_sha; a newer run will publish its preview."
+          PR_SHA="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)"
+          PR_TITLE="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json title --jq .title)"
+          BASE_REF="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json baseRefName --jq .baseRefName)"
+          checked_out_sha="$(git rev-parse HEAD)"
+          if [[ "$checked_out_sha" != "$PR_SHA" ]]; then
+            echo "PR advanced to $PR_SHA; a newer run will publish its preview."
             exit 0
           fi
           previous_pr="$(
