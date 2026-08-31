@@ -642,11 +642,21 @@ struct GHOST_TEventCursorData {
   GHOST_TabletData tablet;
 };
 
+/** Physical source that generated a pointer button event. */
+enum GHOST_TPointerSource {
+  GHOST_kPointerSourceUnknown = 0,
+  GHOST_kPointerSourceMouse,
+  GHOST_kPointerSourceTouch,
+  GHOST_kPointerSourceStylus,
+};
+
 struct GHOST_TEventButtonData {
   /** The mask of the mouse button. */
   GHOST_TButton button;
   /** Associated tablet data. */
   GHOST_TabletData tablet;
+  /** Physical source of the button event, when the platform can distinguish it. */
+  GHOST_TPointerSource pointer_source;
 };
 
 enum GHOST_TEventWheelAxis {

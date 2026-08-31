@@ -24,13 +24,15 @@ class GHOST_EventButton : public GHOST_Event {
    * \param window: The window of this event.
    * \param button: The state of the buttons were at the time of the event.
    * \param tablet: The tablet data associated with this event.
+   * \param pointer_source: The physical source of the pointer event, when known.
    */
   GHOST_EventButton(uint64_t time,
                     GHOST_TEventType type,
                     GHOST_IWindow *window,
                     GHOST_TButton button,
-                    const GHOST_TabletData &tablet)
-      : GHOST_Event(time, type, window), button_event_data_({button, tablet})
+                    const GHOST_TabletData &tablet,
+                    GHOST_TPointerSource pointer_source = GHOST_kPointerSourceUnknown)
+      : GHOST_Event(time, type, window), button_event_data_({button, tablet, pointer_source})
   {
     data_ = &button_event_data_;
   }

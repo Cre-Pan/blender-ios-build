@@ -693,3 +693,31 @@ on the iPad Pro simulator selected the default cube and dragged it from zero to
 approximately `(0.61, 3.45, 1.67)` with Blender's Move operator. Independent
 two- and three-finger injection, transform gizmos, and custom gizmos remain
 physical-device acceptance checks.
+
+## ADR-0034: Separate Pencil painting from direct touch and synchronize pressure
+
+- Status: accepted source boundary; device build and hardware acceptance pending
+- Date: 2026-08-30
+
+The iOS window previously advanced UIKit's gesture recognizers before updating
+the active Pencil sample. Blender therefore received the first stroke event
+with `GHOST_TABLET_DATA_NONE`, whose compatibility pressure is `1.0`, and only
+later motion received the real force. This produced an abnormally thick stroke
+start. Pencil contact and movement now update tablet state first, with the
+latest coalesced movement sample when UIKit supplies one.
+
+Direct touch and a mouse both used tablet mode `None`, so Grease Pencil could
+not reject finger painting without also rejecting mouse input or disabling
+touch throughout the interface. Button events now carry a physical pointer
+source from UIKit through GHOST into `wmEvent`. The Grease Pencil draw operator
+passes through direct-touch starts on Apple platforms while mouse, trackpad,
+and stylus input retain their existing behavior. Multi-finger recognizers accept
+direct contacts only, avoiding accidental Pencil participation.
+
+Apple Pencil Pro squeeze and three-finger tap emit a balanced Tab key press;
+four-finger tap retains F3 global search. Squeeze fires only at the completed
+phase, so continuous squeeze updates cannot repeat the shortcut. The active
+Blender key configuration still controls whether Tab opens the Mode pie menu or
+toggles modes. Sixty GHOST/iOS input contract tests pass; compilation and
+physical pressure, squeeze, and simultaneous-touch acceptance remain required
+on the device artifact.

@@ -20,6 +20,10 @@ class GhostTouchNavigationTests(unittest.TestCase):
         self.assertIn("pan3f_gesture_recognizer.minimumNumberOfTouches = 3;", source)
         self.assertIn("pan3f_gesture_recognizer.maximumNumberOfTouches = 3;", source)
         self.assertIn(
+            "pan3f_gesture_recognizer.allowedTouchTypes = @[@(UITouchTypeDirect)];",
+            source,
+        )
+        self.assertIn(
             "[self releaseGestureRecognizer:pan3f_gesture_recognizer fromView:input_view];",
             source,
         )
@@ -41,6 +45,19 @@ class GhostTouchNavigationTests(unittest.TestCase):
         self.assertIn("pd->numFingers == 3", trackpad_case)
         self.assertIn("event.modifier |= KM_SHIFT", trackpad_case)
         self.assertIn("#if defined(WITH_APPLE_CROSSPLATFORM)", trackpad_case)
+
+    def test_multi_touch_navigation_excludes_apple_pencil_contacts(self) -> None:
+        source = WINDOW_SOURCE.read_text()
+
+        for recognizer in (
+            "pan2f_gesture_recognizer",
+            "pan3f_gesture_recognizer",
+            "zoom_gesture_recognizer",
+        ):
+            self.assertIn(
+                f"{recognizer}.allowedTouchTypes = @[@(UITouchTypeDirect)];",
+                source,
+            )
 
 
 if __name__ == "__main__":

@@ -6232,6 +6232,9 @@ void wm_event_add_ghostevent(wmWindowManager *wm,
 
       /* Get tablet data. */
       wm_tablet_data_from_ghost(&bd->tablet, &event.tablet);
+      if (bd->pointer_source == GHOST_kPointerSourceTouch) {
+        event.flag |= WM_EVENT_IS_TOUCH;
+      }
 
       wm_eventemulation(&event, false);
       wm_event_state_update_and_click_set(&event,

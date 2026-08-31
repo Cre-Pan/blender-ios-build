@@ -69,6 +69,7 @@ typedef struct UserInputEvent {
   CGPoint location;
   CGPoint translation;
   CGFloat distance;
+  GHOST_TPointerSource pointer_source;
 
   UserInputEvent(CGPoint *loc, CGPoint *tran, CGFloat *dist)
   {
@@ -76,6 +77,7 @@ typedef struct UserInputEvent {
     location = loc ? *loc : CGPointMake(-1.0f, -1.0f);
     translation = tran ? *tran : CGPointMake(0.0f, 0.0f);
     distance = dist ? *dist : 0.0f;
+    pointer_source = GHOST_kPointerSourceUnknown;
   }
 
   void add_event(EventTypes event_type)
@@ -120,6 +122,20 @@ typedef struct UserInputEvent {
 
 } UserInputEvent;
 
+static GHOST_TPointerSource pointerSourceFromTouchType(const UITouchType touch_type)
+{
+  switch (touch_type) {
+    case UITouchTypeDirect:
+      return GHOST_kPointerSourceTouch;
+    case UITouchTypePencil:
+      return GHOST_kPointerSourceStylus;
+    case UITouchTypeIndirect:
+    case UITouchTypeIndirectPointer:
+      return GHOST_kPointerSourceMouse;
+  }
+  return GHOST_kPointerSourceUnknown;
+}
+
 static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask button_mask,
                                                      const bool is_down)
 {
@@ -137,10 +153,12 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 {
   CGPoint first_tap_point;
   BOOL has_first_tap_point;
+  UITouchType touch_type;
 }
 
 - (CGPoint)getScaledTouchPoint:(GHOST_WindowIOS *)window;
 - (CGPoint)getScaledFirstTapPoint:(GHOST_WindowIOS *)window;
+- (UITouchType)getTouchType;
 - (void)resetFirstTapPoint;
 
 @end
@@ -156,11 +174,17 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
   UITouch *touch = [touches anyObject];
+  touch_type = touch != nil ? touch.type : UITouchTypeDirect;
   if (self.numberOfTapsRequired > 1 && touch.tapCount == 1) {
     first_tap_point = [touch locationInView:self.view];
     has_first_tap_point = YES;
   }
   [super touchesBegan:touches withEvent:event];
+}
+
+- (UITouchType)getTouchType
+{
+  return touch_type;
 }
 
 - (CGPoint)getScaledFirstTapPoint:(GHOST_WindowIOS *)window
@@ -185,6 +209,7 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
   CGPoint initial_touch_point;
   BOOL has_initial_touch_point;
   UIEventButtonMask initial_button_mask;
+  UITouchType initial_touch_type;
 }
 - (CGPoint)getScaledTouchPoint:(GHOST_WindowIOS *)window;
 - (CGPoint)getScaledInitialTouchPoint:(GHOST_WindowIOS *)window;
@@ -193,6 +218,7 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 - (void)setCachedTranslation:(CGPoint)translation;
 - (CGPoint)getCachedTranslation;
 - (UIEventButtonMask)getInitialButtonMask;
+- (UITouchType)getInitialTouchType;
 @end
 
 @implementation GHOSTUIPanGestureRecognizer
@@ -206,8 +232,9 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
   initial_button_mask = event.buttonMask;
+  UITouch *touch = [touches anyObject];
+  initial_touch_type = touch != nil ? touch.type : UITouchTypeDirect;
   if (self.minimumNumberOfTouches == 1 && self.maximumNumberOfTouches == 1) {
-    UITouch *touch = [touches anyObject];
     initial_touch_point = [touch locationInView:self.view];
     has_initial_touch_point = YES;
   }
@@ -249,6 +276,11 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 - (UIEventButtonMask)getInitialButtonMask
 {
   return initial_button_mask;
+}
+
+- (UITouchType)getInitialTouchType
+{
+  return initial_touch_type;
 }
 @end
 
@@ -424,7 +456,9 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 - (void)generateKeyEvent:(GHOST_TKey)key down:(bool)is_down utf8:(const char *)utf8;
 - (void)generateUndoRedoShortcut:(bool)redo;
 - (void)generateHardwareKeyEvents:(NSSet<UIPress *> *)presses type:(GHOST_TEventType)event_type;
-- (void)generateButtonEvent:(GHOST_TButton)button down:(bool)is_down;
+- (void)generateButtonEvent:(GHOST_TButton)button
+                       down:(bool)is_down
+              pointerSource:(GHOST_TPointerSource)pointer_source;
 @end
 
 static GHOST_TKey convertKeyboardHIDUsage(const UIKeyboardHIDUsage usage)
@@ -769,7 +803,9 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   return @[ close_command ];
 }
 
-- (void)generateButtonEvent:(GHOST_TButton)button down:(bool)is_down
+- (void)generateButtonEvent:(GHOST_TButton)button
+                       down:(bool)is_down
+              pointerSource:(GHOST_TPointerSource)pointer_source
 {
   system->updateButtonState(button, is_down);
   system->pushEvent(std::make_unique<GHOST_EventButton>(system->getMilliSeconds(),
@@ -777,7 +813,8 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
                                                                   GHOST_kEventButtonUp,
                                                         window,
                                                         button,
-                                                        tablet_data));
+                                                        tablet_data,
+                                                        pointer_source));
 }
 
 - (void)generateKeyEvent:(GHOST_TKey)key down:(bool)is_down utf8:(const char *)utf8
@@ -946,6 +983,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   tap3f_gesture_recognizer.cancelsTouchesInView = false;
   tap3f_gesture_recognizer.delaysTouchesBegan = YES;
   tap3f_gesture_recognizer.numberOfTouchesRequired = 3;
+  tap3f_gesture_recognizer.allowedTouchTypes = @[@(UITouchTypeDirect)];
   [window->getView() addGestureRecognizer:tap3f_gesture_recognizer];
 
   /* Four-finger tap gesture recognizer. */
@@ -983,6 +1021,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   /* Two finger gestures only.  */
   pan2f_gesture_recognizer.minimumNumberOfTouches = 2;
   pan2f_gesture_recognizer.maximumNumberOfTouches = 2;
+  pan2f_gesture_recognizer.allowedTouchTypes = @[@(UITouchTypeDirect)];
   [window->getView() addGestureRecognizer:pan2f_gesture_recognizer];
 
   /* Three-finger drag pans the 3D view. Keeping this separate from two-finger orbit avoids
@@ -994,6 +1033,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   pan3f_gesture_recognizer.cancelsTouchesInView = false;
   pan3f_gesture_recognizer.minimumNumberOfTouches = 3;
   pan3f_gesture_recognizer.maximumNumberOfTouches = 3;
+  pan3f_gesture_recognizer.allowedTouchTypes = @[@(UITouchTypeDirect)];
   [window->getView() addGestureRecognizer:pan3f_gesture_recognizer];
 
   /* Mouse wheels and trackpads arrive as UIKit scroll-type pan gestures. */
@@ -1012,6 +1052,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
               action:@selector(handleZoom:)];
   zoom_gesture_recognizer.delegate = self;
   zoom_gesture_recognizer.cancelsTouchesInView = false;
+  zoom_gesture_recognizer.allowedTouchTypes = @[@(UITouchTypeDirect)];
   [window->getView() addGestureRecognizer:zoom_gesture_recognizer];
 
   /* Edge swipe. */
@@ -1102,22 +1143,34 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
                                                                   true));
           break;
         case UserInputEvent::EventTypes::LEFT_BUTTON_DOWN:
-          [self generateButtonEvent:GHOST_kButtonMaskLeft down:true];
+          [self generateButtonEvent:GHOST_kButtonMaskLeft
+                               down:true
+                      pointerSource:event_info.pointer_source];
           break;
         case UserInputEvent::EventTypes::LEFT_BUTTON_UP:
-          [self generateButtonEvent:GHOST_kButtonMaskLeft down:false];
+          [self generateButtonEvent:GHOST_kButtonMaskLeft
+                               down:false
+                      pointerSource:event_info.pointer_source];
           break;
         case UserInputEvent::EventTypes::MIDDLE_BUTTON_DOWN:
-          [self generateButtonEvent:GHOST_kButtonMaskMiddle down:true];
+          [self generateButtonEvent:GHOST_kButtonMaskMiddle
+                               down:true
+                      pointerSource:event_info.pointer_source];
           break;
         case UserInputEvent::EventTypes::MIDDLE_BUTTON_UP:
-          [self generateButtonEvent:GHOST_kButtonMaskMiddle down:false];
+          [self generateButtonEvent:GHOST_kButtonMaskMiddle
+                               down:false
+                      pointerSource:event_info.pointer_source];
           break;
         case UserInputEvent::EventTypes::RIGHT_BUTTON_DOWN:
-          [self generateButtonEvent:GHOST_kButtonMaskRight down:true];
+          [self generateButtonEvent:GHOST_kButtonMaskRight
+                               down:true
+                      pointerSource:event_info.pointer_source];
           break;
         case UserInputEvent::EventTypes::RIGHT_BUTTON_UP:
-          [self generateButtonEvent:GHOST_kButtonMaskRight down:false];
+          [self generateButtonEvent:GHOST_kButtonMaskRight
+                               down:false
+                      pointerSource:event_info.pointer_source];
           break;
         case UserInputEvent::EventTypes::PINCH_GESTURE:
           system->pushEvent(std::make_unique<GHOST_EventTrackpad>(system->getMilliSeconds(),
@@ -1132,8 +1185,12 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
           break;
         case UserInputEvent::EventTypes::RIGHT_BUTTON_CLICK:
           /* Simulate clicking with the right mouse button. */
-          [self generateButtonEvent:GHOST_kButtonMaskRight down:true];
-          [self generateButtonEvent:GHOST_kButtonMaskRight down:false];
+          [self generateButtonEvent:GHOST_kButtonMaskRight
+                               down:true
+                      pointerSource:event_info.pointer_source];
+          [self generateButtonEvent:GHOST_kButtonMaskRight
+                               down:false
+                      pointerSource:event_info.pointer_source];
           break;
         default:
           GHOST_ASSERT(FALSE, "GHOST_SystemIOS::generateUserInputEvents unsupported event type");
@@ -1159,7 +1216,6 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
 - (void)updateTabletDataFromTouch:(UITouch *)touch
 {
   GHOST_ASSERT(touch.type == UITouchTypePencil, "Tablet data requires an Apple Pencil touch");
-  current_pencil_touch = touch;
   tablet_data.Active = GHOST_kTabletModeStylus;
 
   CGFloat normalized_pressure = 0.0;
@@ -1186,34 +1242,41 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-  [super touchesBegan:touches withEvent:event];
-
+  /* Update pressure before UIKit advances the gesture recognizers. A recognizer can emit the
+   * initial Blender button/motion events from inside the super call. */
   for (UITouch *touch in touches) {
     if (touch.type == UITouchTypePencil) {
+      current_pencil_touch = touch;
       [self updateTabletDataFromTouch:touch];
       break;
     }
   }
+  [super touchesBegan:touches withEvent:event];
 }
 
 /* Get updated tablet data. */
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-  [super touchesMoved:touches withEvent:event];
-
+  /* Keep the tablet sample synchronized with the cursor event emitted by the recognizer. Use the
+   * newest coalesced sample when UIKit provides one. */
   if (current_pencil_touch != nil) {
     for (UITouch *touch in touches) {
       if (touch == current_pencil_touch) {
-        [self updateTabletDataFromTouch:touch];
+        UITouch *latest_touch = [event coalescedTouchesForTouch:touch].lastObject;
+        [self updateTabletDataFromTouch:latest_touch != nil ? latest_touch : touch];
         break;
       }
     }
   }
+  [super touchesMoved:touches withEvent:event];
 }
 
 /* Reset tablet data. */
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
+  if (current_pencil_touch != nil && [touches containsObject:current_pencil_touch]) {
+    [self updateTabletDataFromTouch:current_pencil_touch];
+  }
   [super touchesEnded:touches withEvent:event];
   if (current_pencil_touch != nil && [touches containsObject:current_pencil_touch]) {
     [self resetTabletData];
@@ -1233,6 +1296,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
 {
   CGPoint touch_point = [sender getScaledTouchPoint:window];
   UserInputEvent event_info(&touch_point, nullptr, nullptr);
+  event_info.pointer_source = pointerSourceFromTouchType([sender getTouchType]);
 
   /* Send events to indicate a 'click' on event end. */
   if (sender.state == UIGestureRecognizerStateEnded) {
@@ -1283,6 +1347,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
 
   CGPoint touch_point = [sender getScaledTouchPoint:window];
   UserInputEvent event_info(&touch_point, nullptr, nullptr);
+  event_info.pointer_source = pointerSourceFromTouchType([sender getTouchType]);
   event_info.add_event(UserInputEvent::EventTypes::CURSOR_MOVE);
   event_info.add_event(pointerButtonEvent(sender.buttonMaskRequired, true));
   event_info.add_event(pointerButtonEvent(sender.buttonMaskRequired, false));
@@ -1313,13 +1378,9 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
     return;
   }
 
-  CGPoint touch_point = [sender locationInView:window->getView()];
-  CGFloat scale = [window->getView() contentScaleFactor];
-  touch_point.x *= scale;
-  touch_point.y *= scale;
-
-  system->pushEvent(std::make_unique<GHOST_Event>(
-      system->getMilliSeconds(), GHOST_kEventThreeFingerTap, window));
+  /* A keyboard-free fallback for the Tab pie menu used by the Pencil squeeze action. */
+  [self generateKeyEvent:GHOST_kKeyTab down:true utf8:"\t"];
+  [self generateKeyEvent:GHOST_kKeyTab down:false utf8:nullptr];
 }
 
 - (void)handleTap4F:(GHOSTUITapGestureRecognizer *)sender
@@ -1336,6 +1397,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
 {
   CGPoint touch_point = [sender getScaledTouchPoint:window];
   UserInputEvent event_info(&touch_point, nullptr, nullptr);
+  event_info.pointer_source = pointerSourceFromTouchType([sender getInitialTouchType]);
 
   if (sender.state == UIGestureRecognizerStateBegan ||
       sender.state == UIGestureRecognizerStateChanged)
@@ -1541,8 +1603,22 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
 - (void)pencilInteractionDidTap:(UIPencilInteraction *)interaction
 {
   UserInputEvent event_info(nullptr, nullptr, nullptr);
+  event_info.pointer_source = GHOST_kPointerSourceStylus;
   event_info.add_event(UserInputEvent::EventTypes::RIGHT_BUTTON_CLICK);
   [self generateUserInputEvents:event_info];
+}
+
+- (void)pencilInteraction:(UIPencilInteraction *)interaction
+        didReceiveSqueeze:(UIPencilInteractionSqueeze *)squeeze
+{
+  (void)interaction;
+  /* Squeeze is continuous. Trigger once, on completion, rather than repeating through changed
+   * phases. Blender's active key-map decides whether Tab toggles a mode or opens a pie menu. */
+  if (squeeze.phase != UIPencilInteractionPhaseEnded) {
+    return;
+  }
+  [self generateKeyEvent:GHOST_kKeyTab down:true utf8:"\t"];
+  [self generateKeyEvent:GHOST_kKeyTab down:false utf8:nullptr];
 }
 
 - (void)beginFrame
