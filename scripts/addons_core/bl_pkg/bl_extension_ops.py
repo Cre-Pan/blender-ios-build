@@ -2571,6 +2571,14 @@ class EXTENSIONS_OT_package_install_files(Operator, _ExtCmdMixIn):
         # Make absolute paths.
         source_files = [os.path.join(source_directory, filename) for filename in source_files]
 
+        if sys.platform == "ios":
+            from _bpy_internal.platform.ios import archive_native_code_message
+
+            for source_filepath in source_files:
+                if (message := archive_native_code_message(source_filepath)) is not None:
+                    self.report({'ERROR'}, message)
+                    return None
+
         # Extract meta-data from package files.
         # Note that errors are ignored here, let the underlying install operation do this.
         pkg_id_sequence = []

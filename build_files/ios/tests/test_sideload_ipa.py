@@ -16,7 +16,11 @@ IOS_DIR = Path(__file__).resolve().parents[1]
 if str(IOS_DIR) not in sys.path:
     sys.path.insert(0, str(IOS_DIR))
 
-from package_sideload_ipa import PackagingError, package_sideload_ipa
+from package_sideload_ipa import (
+    PackagingError,
+    REQUIRED_SCRIPT_RESOURCES,
+    package_sideload_ipa,
+)
 
 
 class SideloadIpaTests(unittest.TestCase):
@@ -31,6 +35,8 @@ class SideloadIpaTests(unittest.TestCase):
                     "CFBundleIdentifier": "org.blenderfoundation.blender.ios",
                     "CFBundleName": "Blender",
                     "CFBundlePackageType": "APPL",
+                    "LSSupportsOpeningDocumentsInPlace": True,
+                    "UIFileSharingEnabled": True,
                     "UIDeviceFamily": [1, 2],
                 },
                 handle,
@@ -61,6 +67,10 @@ class SideloadIpaTests(unittest.TestCase):
             framework = frameworks / f"Fixture{index:02}.framework"
             framework.mkdir()
             (framework / "resource.txt").write_text("fixture\n")
+        for resource in REQUIRED_SCRIPT_RESOURCES:
+            path = bundle / "Assets" / "5.2" / resource
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# fixture\n")
         return bundle
 
     def test_packages_test_identity_under_payload(self) -> None:

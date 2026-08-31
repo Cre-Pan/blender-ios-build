@@ -452,6 +452,7 @@ static UserInputEvent::EventTypes pointerButtonEvent(const UIEventButtonMask but
 - (void)applyKeyboardSelection:(const GHOST_KeyboardProperties &)keyboard_properties;
 - (void)generateKeyboardReturnEvent;
 - (void)generateKeyboardCompletionEvent:(GHOST_TKey)key;
+- (void)generateGestureFeedback;
 - (void)invalidateInput;
 - (void)generateKeyEvent:(GHOST_TKey)key down:(bool)is_down utf8:(const char *)utf8;
 - (void)generateUndoRedoShortcut:(bool)redo;
@@ -750,11 +751,20 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   close_window_button = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
   close_window_button.translatesAutoresizingMaskIntoConstraints = NO;
   close_window_button.accessibilityLabel = @"Close window";
+  close_window_button.accessibilityHint = @"Closes this Blender dialog";
   close_window_button.accessibilityIdentifier = @"blender_child_window_close";
-  close_window_button.tintColor = UIColor.whiteColor;
-  close_window_button.backgroundColor = [UIColor colorWithWhite:0.0f alpha:0.65f];
+  close_window_button.tintColor = UIColor.labelColor;
+  close_window_button.backgroundColor = UIColor.secondarySystemBackgroundColor;
+  close_window_button.showsTouchWhenHighlighted = YES;
+  close_window_button.pointerInteractionEnabled = YES;
   close_window_button.layer.cornerRadius = 22.0f;
-  [close_window_button setImage:[UIImage systemImageNamed:@"xmark"]
+  close_window_button.layer.borderWidth = 0.5f;
+  close_window_button.layer.borderColor = UIColor.separatorColor.CGColor;
+  UIImageSymbolConfiguration *symbol_config =
+      [UIImageSymbolConfiguration configurationWithPointSize:17.0f
+                                                      weight:UIImageSymbolWeightSemibold];
+  [close_window_button setImage:[UIImage systemImageNamed:@"xmark"
+                                       withConfiguration:symbol_config]
                        forState:UIControlStateNormal];
   [close_window_button addTarget:self
                           action:@selector(handleCloseWindow)
@@ -776,6 +786,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   if (system == nullptr || window == nullptr || !window->hasParentWindow()) {
     return;
   }
+  [self generateGestureFeedback];
   system->handleWindowEvent(GHOST_kEventWindowClose, window);
 }
 
@@ -848,6 +859,15 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
     }
     [self generateKeyEvent:GHOST_kKeyLeftControl down:false utf8:nullptr];
   }
+}
+
+- (void)generateGestureFeedback
+{
+  UIImpactFeedbackGenerator *feedback =
+      [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+  [feedback prepare];
+  [feedback impactOccurred];
+  [feedback release];
 }
 
 - (void)generateHardwareKeyEvents:(NSSet<UIPress *> *)presses
@@ -1055,6 +1075,15 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   zoom_gesture_recognizer.allowedTouchTypes = @[@(UITouchTypeDirect)];
   [window->getView() addGestureRecognizer:zoom_gesture_recognizer];
 
+  /* A command tap must lose to navigation as soon as the fingers travel far enough to become a
+   * pan or pinch. This also prevents Undo/Tab from being emitted at the end of an imprecise
+   * navigation gesture. */
+  [tap2f_gesture_recognizer requireGestureRecognizerToFail:pan2f_gesture_recognizer];
+  [double_tap2f_gesture_recognizer requireGestureRecognizerToFail:pan2f_gesture_recognizer];
+  [tap2f_gesture_recognizer requireGestureRecognizerToFail:zoom_gesture_recognizer];
+  [double_tap2f_gesture_recognizer requireGestureRecognizerToFail:zoom_gesture_recognizer];
+  [tap3f_gesture_recognizer requireGestureRecognizerToFail:pan3f_gesture_recognizer];
+
   /* Edge swipe. */
   edge_swipe_left = [[UIScreenEdgePanGestureRecognizer alloc]
       initWithTarget:self
@@ -1204,8 +1233,12 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
     shouldRecognizeSimultaneouslyWithGestureRecognizer:
         (UIGestureRecognizer *)otherGestureRecognizer
 {
-  if (gestureRecognizer == pan2f_gesture_recognizer &&
-      otherGestureRecognizer == zoom_gesture_recognizer)
+  const BOOL is_two_finger_pan_and_zoom =
+      (gestureRecognizer == pan2f_gesture_recognizer &&
+       otherGestureRecognizer == zoom_gesture_recognizer) ||
+      (gestureRecognizer == zoom_gesture_recognizer &&
+       otherGestureRecognizer == pan2f_gesture_recognizer);
+  if (is_two_finger_pan_and_zoom)
   {
     return YES;
   }
@@ -1360,6 +1393,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
     return;
   }
 
+  [self generateGestureFeedback];
   [self generateUndoRedoShortcut:false];
 }
 
@@ -1369,6 +1403,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
     return;
   }
 
+  [self generateGestureFeedback];
   [self generateUndoRedoShortcut:true];
 }
 
@@ -1379,6 +1414,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
   }
 
   /* A keyboard-free fallback for the Tab pie menu used by the Pencil squeeze action. */
+  [self generateGestureFeedback];
   [self generateKeyEvent:GHOST_kKeyTab down:true utf8:"\t"];
   [self generateKeyEvent:GHOST_kKeyTab down:false utf8:nullptr];
 }
@@ -1389,6 +1425,7 @@ static bool modifierForKey(const GHOST_TKey key, GHOST_TModifierKey &modifier)
     return;
   }
 
+  [self generateGestureFeedback];
   [self generateKeyEvent:GHOST_kKeyF3 down:true utf8:nullptr];
   [self generateKeyEvent:GHOST_kKeyF3 down:false utf8:nullptr];
 }

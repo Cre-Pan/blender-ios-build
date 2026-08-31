@@ -138,9 +138,9 @@ static char *blender_version_decimal(const int version)
 
 const char *BKE_appdir_folder_default()
 {
-#ifndef WIN32
+#if !defined(WIN32) && !defined(WITH_APPLE_CROSSPLATFORM)
   return BLI_dir_home();
-#else  /* Windows */
+#else  /* Windows or sandboxed Apple platform. */
   static char documentfolder[FILE_MAXDIR];
 
   if (BKE_appdir_folder_documents(documentfolder)) {
@@ -148,7 +148,7 @@ const char *BKE_appdir_folder_default()
   }
 
   return nullptr;
-#endif /* WIN32 */
+#endif
 }
 
 const char *BKE_appdir_folder_root()

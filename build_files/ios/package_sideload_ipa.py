@@ -30,6 +30,12 @@ from package_unsigned_ipa import (
 SIDELOAD_BUNDLE_ID = "test.blenderfoundation.blender.ios"
 SIDELOAD_APP_NAME = "DevBlender"
 EXPECTED_FRAMEWORK_COUNT = 74
+REQUIRED_SCRIPT_RESOURCES = (
+    "scripts/addons_core/bl_pkg/__init__.py",
+    "scripts/addons_core/io_scene_fbx/__init__.py",
+    "scripts/addons_core/io_scene_gltf2/__init__.py",
+    "scripts/modules/_bpy_internal/platform/ios.py",
+)
 
 
 class PackagingError(RuntimeError):
@@ -53,6 +59,28 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def workflow_findings(bundle: Path) -> list[str]:
+    """Check resources and plist capabilities needed by iPad file/add-on workflows."""
+    findings = []
+    plist_path = bundle / "Info.plist"
+    try:
+        with plist_path.open("rb") as handle:
+            plist = plistlib.load(handle)
+    except (OSError, plistlib.InvalidFileException) as ex:
+        return [f"cannot load Info.plist for workflow checks: {ex}"]
+
+    if not plist.get("UIFileSharingEnabled"):
+        findings.append("UIFileSharingEnabled must expose Blender Documents in Files")
+    if not plist.get("LSSupportsOpeningDocumentsInPlace"):
+        findings.append("LSSupportsOpeningDocumentsInPlace must be enabled")
+
+    assets = bundle / "Assets"
+    for resource in REQUIRED_SCRIPT_RESOURCES:
+        if not any(assets.glob(f"*/{resource}")):
+            findings.append(f"missing packaged workflow resource: {resource}")
+    return findings
+
+
 def validate_source_bundle(bundle: Path, expected_framework_count: int) -> None:
     findings = audit_bundle(bundle, "device-unsigned", ())
     findings.extend(metadata_findings(bundle))
@@ -70,6 +98,9 @@ def validate_source_bundle(bundle: Path, expected_framework_count: int) -> None:
             f"{item.code}: {item.message} at {item.path}" for item in findings
         )
         raise PackagingError(f"source bundle audit failed: {detail}")
+
+    if workflow_errors := workflow_findings(bundle):
+        raise PackagingError("source bundle workflow audit failed: " + "; ".join(workflow_errors))
 
     loose_libraries = sorted(
         path for path in bundle.rglob("*") if path.is_file() and path.suffix in {".a", ".so"}

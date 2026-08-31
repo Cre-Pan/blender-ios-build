@@ -92,6 +92,26 @@ caused a brief viewport rotation before selection, and a one-finger double tap
 opens the right-click menu at the first tap location. The installed
 Simulator/Maestro stack cannot synthesize three concurrent contacts, so final
 gesture arbitration and feel remain a physical iPhone/iPad gate.
+Two-finger command taps now wait for orbit and pinch recognition to fail, and
+the pan/pinch simultaneous-recognition rule is symmetric. Recognized multi-touch
+commands provide light native haptic feedback. These changes have source-level
+coverage but still require physical-device tuning for thresholds and feel.
+
+The default file-browser location on iOS is the app's shared Documents
+directory, visible in Files because the bundle enables file sharing. External
+`.blend` URLs retain their security scope and open in place. Importers and
+exporters available in the full profile include the packaged glTF and FBX
+Python add-ons plus Blender's compiled format handlers; direct Open In routing
+for non-`.blend` formats and a native document-provider export sheet are not yet
+implemented.
+
+Legacy add-ons and Extensions installed from disk are supported when they are
+Python-only. The installer rejects archives containing loose native modules,
+frameworks, or platform-specific wheels with an explicit iOS error. Native code
+must be compiled into the application and packaged as a signed framework, so
+arbitrary binary add-ons cannot be installed after signing. Online repository
+compatibility and persistence across app replacement still require signed-device
+acceptance.
 Multi-scene Blender sessions, physical rotation and resize acceptance,
 safe-area transitions, external-display moves, physical memory-pressure
 handling, and broader document workflows still require device hardening.
