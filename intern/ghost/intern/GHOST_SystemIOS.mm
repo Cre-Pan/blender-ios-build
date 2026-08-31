@@ -41,6 +41,7 @@ static bContext *C = nullptr;
 
 /* Implemented in wm.cc. */
 void WM_main_loop_body(bContext *C);
+void WM_iOS_save_user_preferences();
 }  // namespace blender
 
 int main_ios_callback(int argc, const char **argv);
@@ -157,6 +158,14 @@ static BOOL IOS_open_document_url(NSURL *url)
   if (system != nullptr && system->current_active_window_ != nullptr) {
     system->handleWindowEvent(GHOST_kEventWindowDeactivate, system->current_active_window_);
   }
+}
+
+- (void)sceneDidEnterBackground:(UIScene *)scene
+{
+  (void)scene;
+  /* iPadOS normally suspends or terminates the process without executing Blender's desktop exit
+   * path. Flush preferences here so enabled add-ons, online access and UI settings survive. */
+  blender::WM_iOS_save_user_preferences();
 }
 
 - (void)sceneDidBecomeActive:(UIScene *)scene

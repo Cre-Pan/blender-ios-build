@@ -347,10 +347,12 @@ def load():
             use_key_activate_tools=(kc_prefs.tool_key_mode == 'TOOL'),
             use_region_toggle_pie=kc_prefs.use_region_toggle_pie,
             v3d_tilde_action=kc_prefs.v3d_tilde_action,
-            use_v3d_mmb_pan=(kc_prefs.v3d_mmb_action == 'PAN'),
+            # iPad navigation reserves an unmodified two-finger drag for pan and a
+            # three-finger drag (reported with Shift below) for orbit.
+            use_v3d_mmb_pan=((platform == 'ios') or (kc_prefs.v3d_mmb_action == 'PAN')),
             v3d_alt_mmb_drag_action=kc_prefs.v3d_alt_mmb_drag_action,
             use_select_all_toggle=kc_prefs.use_select_all_toggle,
-            use_v3d_tab_menu=kc_prefs.use_v3d_tab_menu,
+            use_v3d_tab_menu=((platform == 'ios') or kc_prefs.use_v3d_tab_menu),
             use_v3d_shade_ex_pie=kc_prefs.use_v3d_shade_ex_pie,
             use_gizmo_drag=(is_select_left and kc_prefs.gizmo_action == 'DRAG'),
             use_fallback_tool=True,

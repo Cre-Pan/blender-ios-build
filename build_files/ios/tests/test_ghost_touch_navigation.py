@@ -34,9 +34,9 @@ class GhostTouchNavigationTests(unittest.TestCase):
 
         self.assertIn("getRelativeTranslation", handler)
         self.assertIn("PAN_GESTURE_THREE_FINGERS", handler)
-        self.assertIn("setCachedTranslation:CGPointMake(0.0f, 0.0f)", handler)
+        self.assertIn("setCachedTranslation:CGPointZero", handler)
 
-    def test_three_finger_trackpad_event_selects_blender_pan_keymap(self) -> None:
+    def test_three_finger_trackpad_event_selects_blender_orbit_keymap(self) -> None:
         source = EVENT_SOURCE.read_text()
         trackpad_case = source[
             source.index("case GHOST_kEventTrackpad:") : source.index("/* Mouse button. */")
@@ -45,6 +45,10 @@ class GhostTouchNavigationTests(unittest.TestCase):
         self.assertIn("pd->numFingers == 3", trackpad_case)
         self.assertIn("event.modifier |= KM_SHIFT", trackpad_case)
         self.assertIn("#if defined(WITH_APPLE_CROSSPLATFORM)", trackpad_case)
+
+        keyconfig = (REPOSITORY / "scripts" / "presets" / "keyconfig" / "Blender.py").read_text()
+        self.assertIn("platform == 'ios'", keyconfig)
+        self.assertIn("use_v3d_mmb_pan=", keyconfig)
 
     def test_multi_touch_navigation_excludes_apple_pencil_contacts(self) -> None:
         source = WINDOW_SOURCE.read_text()

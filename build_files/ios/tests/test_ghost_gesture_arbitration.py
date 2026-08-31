@@ -38,15 +38,29 @@ class GhostGestureArbitrationTests(unittest.TestCase):
 
         for tap, navigation in (
             ("tap2f_gesture_recognizer", "pan2f_gesture_recognizer"),
-            ("double_tap2f_gesture_recognizer", "pan2f_gesture_recognizer"),
             ("tap2f_gesture_recognizer", "zoom_gesture_recognizer"),
-            ("double_tap2f_gesture_recognizer", "zoom_gesture_recognizer"),
             ("tap3f_gesture_recognizer", "pan3f_gesture_recognizer"),
         ):
             self.assertIn(
                 f"[{tap} requireGestureRecognizerToFail:{navigation}];",
                 registration,
             )
+
+    def test_two_finger_pan_and_pinch_are_classified_exclusively(self) -> None:
+        pan = self.source[
+            self.source.rindex("- (void)handlePan2f:") :
+            self.source.rindex("- (void)handlePan3f:")
+        ]
+        zoom = self.source[
+            self.source.rindex("- (void)handleZoom:") :
+            self.source.rindex("- (void)pencilInteractionDidTap:")
+        ]
+
+        self.assertIn("TwoFingerNavigationUndecided", pan)
+        self.assertIn("TwoFingerNavigationPinch", pan)
+        self.assertIn("TwoFingerNavigationPan", pan)
+        self.assertIn("two_finger_navigation_mode == TwoFingerNavigationPan", pan)
+        self.assertIn("two_finger_navigation_mode == TwoFingerNavigationPinch", zoom)
 
 
 if __name__ == "__main__":

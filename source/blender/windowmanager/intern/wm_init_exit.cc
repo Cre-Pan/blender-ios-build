@@ -119,6 +119,15 @@
 
 namespace blender {
 
+void WM_iOS_save_user_preferences()
+{
+  if ((U.pref_flag & USER_PREF_FLAG_SAVE) && ((G.f & G_FLAG_USERPREF_NO_SAVE_ON_EXIT) == 0) &&
+      U.runtime.is_dirty)
+  {
+    BKE_blendfile_userdef_write_all(nullptr);
+  }
+}
+
 CLG_LOGREF_DECLARE_GLOBAL(WM_LOG_OPERATORS, "operator");
 CLG_LOGREF_DECLARE_GLOBAL(WM_LOG_EVENTS, "event");
 CLG_LOGREF_DECLARE_GLOBAL(WM_LOG_TOOL_GIZMO, "tool.gizmo");

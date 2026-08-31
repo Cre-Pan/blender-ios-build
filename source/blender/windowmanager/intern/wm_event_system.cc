@@ -6191,8 +6191,9 @@ void wm_event_add_ghostevent(wmWindowManager *wm,
       }
 
 #if defined(WITH_APPLE_CROSSPLATFORM)
-      /* iOS reserves three-finger scroll for viewport panning. Reuse Blender's existing
-       * Shift+Trackpad Pan key-map entry without mutating the persistent keyboard state. */
+      /* The iOS key-config maps unmodified trackpad pan to viewport pan. Add Shift to the
+       * three-finger stream so it selects the complementary orbit action without mutating the
+       * persistent keyboard state. */
       if (pd->subtype == GHOST_kTrackpadEventScroll && pd->numFingers == 3) {
         event.modifier |= KM_SHIFT;
       }
